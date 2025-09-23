@@ -1,61 +1,139 @@
-Q=input
-L=Exception
-K=isinstance
-J=True
-I='y'
-H=int
-G=str
-E=print
-D=False
-C=len
-B=None
-import json as M,os
-N=os.path.join(os.path.dirname(__file__),'matches.json')
-def Z(score):
-	B='0';A=score
-	if K(A,list):D=G(A[0])if C(A)>0 else B;E=G(A[1])if C(A)>1 else B
-	elif K(A,G):F=A.split(':');D=F[0].strip()if C(F)>0 else B;E=F[1].strip()if C(F)>1 else B
-	else:D,E=B,B
-	try:I=H(D)if D.isdigit()else 0
-	except L:I=0
-	try:J=H(E)if E.isdigit()else 0
-	except L:J=0
-	return I,J
-def O(team_name,num_goals):
-	D=num_goals;E=[]
-	if D==0:return E
-	for M in range(D):
-		J=Q(f"{team_name} goal {M+1}/{D} (scorer, minute, own_goal[y/n], penalty[y/n]): ").strip()
-		if not J:K,L,F,G=B,B,B,B
-		else:
-			A=[A.strip()for A in J.split(',')];K=A[0].strip()if C(A)>0 and A[0].strip()else B;L=H(A[1].strip())if C(A)>1 and A[1].strip()else B;F=B;G=B
-			if C(A)>2:F=B if A[2].strip()==''else A[2].strip().lower()==I
-			if C(A)>3:G=B if A[3].strip()==''else A[3].strip().lower()==I
-		E.append({'scorer':K,'minute':L,'own_goal':F,'penalty':G})
-	return E
-def P(goals):
-	for A in goals.values():
-		for C in A:
-			if any(A is B for A in C.values()):return J
-	return D
-def A():
-	Y='utf-8';L='goals'
-	with open(N,'r',encoding=Y)as G:H=M.load(G)
-	R=D
-	for B in H:
-		A=B.get(L,{})
-		if P(A):R=J;break
-	S=D
-	if R:a=Q('Do you want to input data for goals that have any null value? (y/n): ').strip().lower();S=a==I
-	T=D
-	for(g,B)in enumerate(H):
-		A=B.get(L,{});U=list(A.keys())
-		if C(U)==2:
-			K,F=U;b=A.get(K,[])==[]and A.get(F,[])==[];c=S and P(A);V=B.get('score','');W,X=Z(V)
-			if(b or c)and not(W==0 and X==0):
-				d=B.get('date','')[:10];e='/'.join(d.split('-')[::-1]);f=B.get('opponent',F);E(f"\n{e} | {f} | {V}");A[K]=O(K,W);A[F]=O(F,X);B[L]=A;T=J
-				with open(N,'w',encoding=Y)as G:M.dump(H,G,indent=2,ensure_ascii=D)
-				E('-'*62)
-	if T:E('\nUpdated matches.json with entered goal data.')
-	else:E('No matches with empty goals found.')
-if __name__=='__main__':A()
+from itertools import product
+from collections import defaultdict
+import copy
+
+# -------------------------
+# Course times
+# -------------------------
+courses = {
+    "Stochastic": {
+        "Lecture": ["Sat 12:30", "Sat 14:30", "Thu 16:30"],
+        "Section": ["Tue 16:30", "Wed 12:30", "Wed 14:30"]
+    },
+    "DataVis": {
+        "Lecture": [ "Wed 16:30", "Thu 14:30"],
+        "Section": ["Sat 14:30", "Tue 10:30", "Tue 12:30"]
+    },
+    "DesignExp": {
+        "Lecture": [ "Tue 10:30", "Wed 8:30"],
+        "Section": ["Tue 14:30", "Wed 12:30", "Wed 14:30"]
+    },
+    "ComputerNWs": {
+        "Lecture": ["Sun 10:30", "Wed 10:30"],
+        "Section": ["Wed 10:30", "Sun 10:30"]
+    },
+    "DistProcessing": {
+        "Lecture": ["Sat 16:30"],
+        "Section": [ "Thu 12:30"]
+    }
+}
+
+SESSION_LENGTH = 2  # hours
+MIN_SESSIONS_PER_DAY = 1
+MAX_SESSIONS_PER_DAY = 6
+
+# -------------------------
+# Day mapping (week starts on Saturday)
+# -------------------------
+day_order = {"Sat":0, "Sun":1, "Mon":2, "Tue":3, "Wed":4, "Thu":5, "Fri":6}
+
+def time_to_tuple(time_str):
+    day, hm = time_str.split()
+    hour, minute = map(int, hm.split(":"))
+    return (day_order[day], hour, minute)
+
+def conflict(schedule, time):
+    return time in schedule.values()
+
+def daily_gaps(schedule):
+    """Compute total gaps per day considering 2-hour sessions."""
+    day_sessions = defaultdict(list)
+    for t in schedule.values():
+        d,h,m = time_to_tuple(t)
+        day_sessions[d].append((h,m))
+    
+    total_gaps = 0
+    for sessions in day_sessions.values():
+        sessions.sort()
+        for i in range(1,len(sessions)):
+            prev_h, prev_m = sessions[i-1]
+            curr_h, curr_m = sessions[i]
+            prev_time = prev_h + prev_m/60
+            curr_time = curr_h + curr_m/60
+            gap = curr_time - prev_time - SESSION_LENGTH
+            if gap > 0:
+                total_gaps += gap
+    return total_gaps
+
+def schedule_stats(schedule):
+    """Compute stats: unique days, daily gaps, and sessions per day."""
+    days = set()
+    day_sessions_count = defaultdict(int)
+    for t in schedule.values():
+        d,h,m = time_to_tuple(t)
+        days.add(d)
+        day_sessions_count[d] += 1
+    # Reject schedules violating min/max sessions/day
+    for cnt in day_sessions_count.values():
+        if cnt < MIN_SESSIONS_PER_DAY or cnt > MAX_SESSIONS_PER_DAY:
+            return float('inf'), float('inf'), day_sessions_count
+    gaps = daily_gaps(schedule)
+    return len(days), gaps, day_sessions_count
+
+# -------------------------
+# Backtracking CSP to collect zero-gap schedules within session limits
+# -------------------------
+all_valid_schedules = []
+
+def backtrack_zero_gap(course_list, schedule={}):
+    if not course_list:
+        _, gaps, _ = schedule_stats(schedule)
+        if gaps == 0:  # only accept zero-gap schedules
+            all_valid_schedules.append(copy.deepcopy(schedule))
+        return
+
+    course = course_list[0]
+    for lec in courses[course]["Lecture"]:
+        if conflict(schedule, lec):
+            continue
+        schedule[course+"_Lecture"] = lec
+        for sec in courses[course]["Section"]:
+            if conflict(schedule, sec):
+                continue
+            schedule[course+"_Section"] = sec
+            backtrack_zero_gap(course_list[1:], schedule)
+            schedule.pop(course+"_Section")
+        schedule.pop(course+"_Lecture")
+
+backtrack_zero_gap(list(courses.keys()))
+
+# -------------------------
+# Print schedule ordered by day
+# -------------------------
+def print_schedule_by_day(schedule):
+    schedule_list = []
+    for k, v in schedule.items():
+        day_idx, hour, minute = time_to_tuple(v)
+        course_name, lec_sec = k.rsplit("_",1)
+        schedule_list.append((day_idx, hour, minute, course_name, lec_sec, v))
+    schedule_list.sort()
+    rev_day_order = {v:k for k,v in day_order.items()}
+    current_day = None
+    for entry in schedule_list:
+        day_idx, hour, minute, course_name, lec_sec, time_str = entry
+        if day_idx != current_day:
+            current_day = day_idx
+            print(f"\n{rev_day_order[day_idx]}:")
+        print(f"  {lec_sec}: {course_name} at {time_str}")
+
+# -------------------------
+# Output all valid zero-gap schedules within session limits
+# -------------------------
+if all_valid_schedules:
+    print(f"Total valid zero-gap schedules found: {len(all_valid_schedules)}\n")
+    for idx, sched in enumerate(all_valid_schedules,1):
+        print(f"Schedule {idx}:")
+        print_schedule_by_day(sched)
+        print("------\n")
+else:
+    print("No valid zero-gap schedules found with the given constraints.")
